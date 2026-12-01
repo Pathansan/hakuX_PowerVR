@@ -180,7 +180,8 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
             }
         }
 
-        /* D3D::BlockOnTime push-buffer fence wait */
+        /* D3D::BlockOnTime push-buffer fence wait: cmp eax, 0x2000 (5 bytes)
+         * or cmp reg, 0x2000 (81 F8..FF 00 20 00 00, 6 bytes) */
         const uint8_t *bp = base;
         while ((bp = memmem(bp, (size_t)(end - bp), k_d3d_block_on_time_prefix, sizeof(k_d3d_block_on_time_prefix))) != NULL) {
             uint32_t off = 5;
@@ -199,6 +200,29 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
                 nc_log("hakuX-native", "fixups: D3D BlockOnTime push-buffer wait (near jae) bypassed at %08x (%s)", va, s->name);
             }
             bp += sizeof(k_d3d_block_on_time_prefix);
+        }
+        static const uint8_t k_bot_modrm[] = {0xF9, 0xFA, 0xFB, 0xFD, 0xFE, 0xFF};
+        for (unsigned n = 0; n < sizeof(k_bot_modrm); n++) {
+            const uint8_t needle[6] = {0x81, k_bot_modrm[n], 0x00, 0x20, 0x00, 0x00};
+            const uint8_t *rp = base;
+            while ((rp = memmem(rp, (size_t)(end - rp), needle, sizeof(needle))) != NULL) {
+                uint32_t off = 6;
+                if (rp + off + 1 < end && rp[off] == 0x73) {
+                    const uint32_t va = s->va + (uint32_t)(rp - base) + off;
+                    uint8_t *site = nc_vm_host(k->vm, va);
+                    site[0] = 0x90;
+                    site[1] = 0x90;
+                    patched++;
+                    nc_log("hakuX-native", "fixups: D3D BlockOnTime (reg) push-buffer wait bypassed at %08x (%s)", va, s->name);
+                } else if (rp + off + 5 < end && rp[off] == 0x0F && rp[off + 1] == 0x83) {
+                    const uint32_t va = s->va + (uint32_t)(rp - base) + off;
+                    uint8_t *site = nc_vm_host(k->vm, va);
+                    memset(site, 0x90, 6);
+                    patched++;
+                    nc_log("hakuX-native", "fixups: D3D BlockOnTime (reg near jae) push-buffer wait bypassed at %08x (%s)", va, s->name);
+                }
+                rp += sizeof(needle);
+            }
         }
     }
     if (!patched) {

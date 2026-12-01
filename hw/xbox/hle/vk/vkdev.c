@@ -504,8 +504,11 @@ int hle_vk_init(void)
     c->bda = v13 ? q12.bufferDeviceAddress : e_bda && q_bda.bufferDeviceAddress;
     c->ahb = e_ahb;
     c->max_lod_bias = v->props.limits.maxSamplerLodBias;
-    /* (unused, enabled where present: on 1.3 only) */
-    c->gpl = v13 && e_gpl && q_gpl.graphicsPipelineLibrary;
+    /* (unused, enabled where present: on 1.3 only; avoid on PowerVR DXT where
+     * VK_EXT_graphics_pipeline_library is problematic) */
+    const bool is_powervr = v->props.vendorID == 0x1010 ||
+                            strstr(v->props.deviceName, "PowerVR") != NULL;
+    c->gpl = v13 && e_gpl && q_gpl.graphicsPipelineLibrary && !is_powervr;
     c->eds3 = v13 && e_eds3 && q_eds3.extendedDynamicState3ColorBlendEnable &&
               q_eds3.extendedDynamicState3ColorBlendEquation &&
               q_eds3.extendedDynamicState3ColorWriteMask &&

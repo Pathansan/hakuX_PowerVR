@@ -92,6 +92,11 @@ static bool mali_g57(const HleDriver *d)
     return mali(d) && strstr(d->props.deviceName, "Mali-G57") != NULL;
 }
 
+static bool powervr_or_mali_g57(const HleDriver *d)
+{
+    return powervr(d) || mali_g57(d);
+}
+
 /* malisx2 reports Arm's vendor and driver IDs; "malisx2" in driverInfo tells
  * it apart. Some Arm quirks are blob bugs and must not apply to it. */
 static bool malisx2(const HleDriver *d)
@@ -207,12 +212,10 @@ static const HleQuirk k_quirks[] = {
      * Mali-G52's under Arm's driver returns too (not_turnip_not_g52_arm,
      * measured); the other drivers are untested, so they keep the wait. */
     { HLE_QUIRK_PRESENT_CPU_WAIT, "present_cpu_wait", not_turnip_not_g52_arm },
-    /* Mali-G57 MC2, Arm's r54p1 (an Infinix X6858 user's diag log,
-     * 2026-10-26): Mortal Kombat Shaolin Monks' meshes exploded; its vertices
-     * are 18 bytes, two floats at offset 10, and the diag build counted 7.8
-     * million misaligned attribute fetches in 230 s, nothing else wrong.
-     * The driver has no VK_EXT_legacy_vertex_attributes. */
-    { HLE_QUIRK_VB_ALIGN, "vb_align", mali_g57 },
+    /* Mali-G57 MC2 & PowerVR TBDR: misaligned vertex attribute fetches (e.g.
+     * 18-byte Xbox strides where floats fall on 2-byte boundaries) corrupt or
+     * fault without VK_EXT_legacy_vertex_attributes; realign via arena. */
+    { HLE_QUIRK_VB_ALIGN, "vb_align", powervr_or_mali_g57 },
     /* Mali-G57 MC4, Arm's r40p0 (Anbernic RG556, Unisoc T820, GammaOS;
      * 2026-10-31): Morrowind lost the device 0.2 s into its loading screen,
      * every time, the kernel log "JS: Job Hard-Stopped (took more than 10
