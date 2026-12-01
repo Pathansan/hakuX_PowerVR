@@ -30,11 +30,16 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Install Ninja and Android NDK 29
+      - name: Install Ninja and Android NDK
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "ndk;29.0.14206865"
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" || true
+            NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* | sort -V | tail -n1)
+          fi
+          echo "ANDROID_NDK=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
 
       - name: Cache native-deps
         id: cache-deps
@@ -62,8 +67,6 @@ jobs:
           git clone --depth 1 --branch v4.7.0 https://gitlab.freedesktop.org/slirp/libslirp.git /tmp/nc_deps/libslirp
 
       - name: Build native core (hakuxcore)
-        env:
-          ANDROID_NDK: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.14206865
         run: |
           cmake -S native -B build/native/core -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
