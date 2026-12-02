@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/nc_deps
-          key: nc-deps-v1
+          key: nc-deps-v2
 
       - name: Fetch native-deps
         if: steps.cache-deps.outputs.cache-hit != 'true'
@@ -68,8 +68,9 @@ jobs:
           git -C /tmp/nc_deps/adrenotools apply "${{ github.workspace }}/tools/native/adrenotools-kgsl-context-priority.patch"
           git clone https://github.com/xemu-project/nv2a_vsh_cpu.git /tmp/nc_deps/root/subprojects/nv2a_vsh_cpu
           git -C /tmp/nc_deps/root/subprojects/nv2a_vsh_cpu checkout 561fe80 || true
-          (git clone --depth 1 --branch v4.7.0 https://gitlab.freedesktop.org/slirp/libslirp.git /tmp/nc_deps/libslirp || \
-           git clone --depth 1 --branch v4.7.0 https://github.com/freedesktop/libslirp.git /tmp/nc_deps/libslirp)
+          (git clone https://gitlab.freedesktop.org/slirp/libslirp.git /tmp/nc_deps/libslirp || \
+           git clone https://github.com/freedesktop/libslirp.git /tmp/nc_deps/libslirp)
+          git -C /tmp/nc_deps/libslirp checkout 26be815b
 
       - name: Configure native core
         run: |
