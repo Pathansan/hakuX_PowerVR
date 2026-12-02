@@ -69,7 +69,7 @@ jobs:
           (git clone --depth 1 --branch v4.7.0 https://gitlab.freedesktop.org/slirp/libslirp.git /tmp/nc_deps/libslirp || \
            git clone --depth 1 --branch v4.7.0 https://github.com/freedesktop/libslirp.git /tmp/nc_deps/libslirp)
 
-      - name: Build native core (hakuxcore)
+      - name: Configure native core
         run: |
           cmake -S native -B build/native/core -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
@@ -77,8 +77,12 @@ jobs:
             -DANDROID_PLATFORM=android-28 \
             -DCMAKE_BUILD_TYPE=Release \
             -DNC_DEPS=/tmp/nc_deps
-          ninja -C build/native/core hakuxcore
-          bash tools/native/app-libs.sh
+
+      - name: Compile hakuxcore
+        run: ninja -C build/native/core hakuxcore
+
+      - name: Package native libs
+        run: bash tools/native/app-libs.sh
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
