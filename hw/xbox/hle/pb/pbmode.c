@@ -250,6 +250,8 @@ static uint32_t ramht_find(uint32_t handle)
     return (pramin(e + 4) & 0xFFFFu) << 4;
 }
 
+static void publish_get(void);
+
 /* A DMA object's physical base (its frame and the adjust in its flags). */
 static uint32_t dma_base(uint32_t inst)
 {
