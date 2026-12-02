@@ -33,10 +33,12 @@ jobs:
       - name: Install Ninja and Android NDK
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build
-          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n1 || true)
-          if [ -z "$NDK_DIR" ]; then
-            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" || true
-            NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* | sort -V | tail -n1)
+          NDK_DIR="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null 2>&1 || true
+          fi
+          if [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n1)
           fi
           echo "ANDROID_NDK=$NDK_DIR" >> "$GITHUB_ENV"
           echo "Using NDK: $NDK_DIR"
@@ -79,7 +81,16 @@ jobs:
             -DNC_DEPS=/tmp/nc_deps
 
       - name: Compile hakuxcore
-        run: ninja -C build/native/core hakuxcore
+        run: |
+          set -o pipefail
+          if ! ninja -C build/native/core hakuxcore > /tmp/build.log 2>&1; then
+            echo "## Build Failure (last 80 lines)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 /tmp/build.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 /tmp/build.log
+            exit 1
+          fi
 
       - name: Package native libs
         run: bash tools/native/app-libs.sh
