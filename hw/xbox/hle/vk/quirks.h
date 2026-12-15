@@ -96,6 +96,19 @@ enum {
      * Arm's driver before r40, whose r34p0 lost the device this way on a
      * Mali-G52 (mid-game, across titles) and on a Mali-G57 (JSRF). */
     HLE_QUIRK_NO_SEM_WAIT = 1u << 14,
+    /* PowerVR D-Series (26.1@6967606): optimal color images created without
+     * VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT enable FBCDC tile compression, whose
+     * tile headers intermittently desync under VK_IMAGE_LAYOUT_GENERAL and
+     * produce single-frame 16x16/32x32 black or colored tile pops: create
+     * color surfaces with MUTABLE_FORMAT_BIT (no format list) to disable FBCDC
+     * cleanly (vk/surf.c). */
+    HLE_QUIRK_NO_FBCDC = 1u << 15,
+    /* PowerVR D-Series (26.1@6967606): Vulkan occlusion queries trigger
+     * KickEmptyTileRenderWithOcclusionQuery -> BridgeEventObjectWait inside
+     * vkQueueSubmit, stalling submissions ~20-30 ms/frame and starving GPU
+     * DVFS to 396 MHz: skip GPU occlusion queries and report tests visible
+     * (vk/back.c). */
+    HLE_QUIRK_NO_OCCLUSION = 1u << 16,
 };
 
 extern uint32_t g_hle_quirks;

@@ -416,6 +416,7 @@ EXPORT JNIEXPORT jboolean JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_
 
 static void *core_thread(void *arg)
 {
+    pthread_setname_np(pthread_self(), "hakux.core");
     if (!nc_core_boot(&g_core, g_disc_fd)) {
         nc_log("hakuX-app", "core: boot failed");
         if (!nc_hle_fatal()) {

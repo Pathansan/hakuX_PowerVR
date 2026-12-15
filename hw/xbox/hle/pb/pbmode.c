@@ -926,18 +926,18 @@ static void consume_pass(void)
          * stale GET: Halo 2's second set-up ran the first one's init block
          * forever (it ends in a jump to itself) instead of the jump at 0 to
          * the new ring, and CreateDevice never saw the GPU idle. */
-        g_pb.synced = false;
+        __atomic_store_n(&g_pb.synced, false, __ATOMIC_RELEASE);
         return;
     }
     HlePusher *p = &g_pb.p;
     uint32_t reg_get = hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_GET);
-    if (!g_pb.synced || inst != g_pb.inst || base != p->dma_base || limit != p->dma_limit ||
-        reg_get != g_pb.last_get) {
+    if (!__atomic_load_n(&g_pb.synced, __ATOMIC_RELAXED) || inst != g_pb.inst ||
+        base != p->dma_base || limit != p->dma_limit || reg_get != g_pb.last_get) {
         /* a new push buffer, or D3D set GET itself (a reset) */
         hle_pb_pusher_init(p, base, limit);
-        p->get = reg_get;
+        __atomic_store_n(&p->get, reg_get, __ATOMIC_RELAXED);
         g_pb.inst = inst;
-        g_pb.synced = true;
+        __atomic_store_n(&g_pb.synced, true, __ATOMIC_RELEASE);
     } else {
         sub_take();
     }
@@ -955,7 +955,7 @@ static void consume_pass(void)
                     (unsigned long long)g_pb.sub_writes);
         }
         hle_pb_pusher_init(p, base, limit);                     /* the spike goes on */
-        p->get = put;
+        __atomic_store_n(&p->get, put, __ATOMIC_RELAXED);
     }
     hle_pbd_idle();
     publish_get();
@@ -1524,7 +1524,7 @@ void hle_pb_debug_pos(uint32_t *get, uint32_t *put)
 
 uint32_t hle_pb_live_get(void)
 {
-    if (!g_pb.on || !g_pb.synced) {
+    if (!g_pb.on || !__atomic_load_n(&g_pb.synced, __ATOMIC_ACQUIRE)) {
         return hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_GET);
     }
     return __atomic_load_n(&g_pb.p.get, __ATOMIC_RELAXED);

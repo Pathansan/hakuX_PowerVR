@@ -202,7 +202,7 @@ static void census_log(void)
 /* The FIFO in push-buffer mode: empty when the HLE has consumed to PUT. */
 static bool fifo_empty(void)
 {
-    return !g_pbmode || ld(NV_PFIFO_CACHE1_DMA_GET) == ld(NV_PFIFO_CACHE1_DMA_PUT);
+    return !g_pbmode || hle_pb_live_get() == ld(NV_PFIFO_CACHE1_DMA_PUT);
 }
 
 /* ---- debug: the GPU event trace (host.h hle_host_gpu_trace) ---- */
@@ -266,12 +266,10 @@ static uint32_t pmc_intr(void)
 {
     uint32_t v = 0;
     if (ld(NV_PCRTC_INTR_0) & ld(NV_PCRTC_INTR_EN_0)) {
-        v |= PMC_INTR_PCRTC | PMC_INTR_PTIMER;
+        v |= PMC_INTR_PCRTC;
     }
-    if (g_pbmode && ld(NV_PGRAPH_INTR)) {
-        if (!ld(NV_PGRAPH_INTR_EN) || (ld(NV_PGRAPH_INTR) & ld(NV_PGRAPH_INTR_EN))) {
-            v |= PMC_INTR_PGRAPH;                       /* push-buffer mode: a software trap */
-        }
+    if (g_pbmode && (ld(NV_PGRAPH_INTR) & ld(NV_PGRAPH_INTR_EN))) {
+        v |= PMC_INTR_PGRAPH;                       /* push-buffer mode: a software trap */
     }
     if (ld(NV_PTIMER_INTR_0) & ld(NV_PTIMER_INTR_EN_0) & PTIMER_ALARM) {
         v |= PMC_INTR_PTIMER;

@@ -333,8 +333,10 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
     } else {
         put(&b, "  vFog = %s;\n", k->fog_table ? "0.0" : "1.0");
     }
-    put(&b, "  gl_PointSize = max(oPts.x, 1.0) * float(max((pc.flags >> 16) & 255u, 1u));\n"
-            /* screen space -> clip space (the NV2A rasterizer's subpixel
+    if (g_hle_glsl_large_points) {
+        put(&b, "  gl_PointSize = max(oPts.x, 1.0) * float(max((pc.flags >> 16) & 255u, 1u));\n");
+    }
+    put(&b, /* screen space -> clip space (the NV2A rasterizer's subpixel
              * placement, ff.h) */
             "  float w = oPos.w;\n"
             "  if (w == 0.0) w = 1.0;\n"

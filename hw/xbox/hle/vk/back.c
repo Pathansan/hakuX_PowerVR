@@ -111,7 +111,7 @@ static bool vis_init(void)
 static void vis_draw(VkCommandBuffer cb)
 {
     if (!g_vis.active || g_vis.in_pass >= 0 || g_vis.nparts >= VIS_MAX_PARTS ||
-        g_vis_dbg.off || !vis_init()) {
+        g_vis_dbg.off || hle_quirk(HLE_QUIRK_NO_OCCLUSION) || !vis_init()) {
         return;
     }
     uint32_t slot = g_vis.next++ % VIS_SLOTS;
@@ -229,7 +229,7 @@ static void vis_reap(uint64_t completed)
                         (unsigned long long)p->after, (unsigned long long)p->expect,
                         (unsigned long long)completed, (unsigned long long)g_back.st.swaps);
             }
-            if (g_vis_dbg.all) {
+            if (g_vis_dbg.all || (!p->nparts && hle_quirk(HLE_QUIRK_NO_OCCLUSION))) {
                 count = 640 * 480;
             }
         }

@@ -52,4 +52,7 @@ int nc_vk_driver_kgsl_priority(void);
 /* vsync.c — the panel's vsyncs to the emulated display's vblank clock. */
 void nc_vsync_start(void);
 
+/* adpf.c — Android Performance Hint (ADPF) session for critical threads. */
+void nc_adpf_frame(uint64_t now_ns, uint64_t presented);
+
 #endif

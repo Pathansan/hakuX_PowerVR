@@ -260,6 +260,10 @@ extern bool g_hle_glsl_zclamp;
 extern bool g_hle_glsl_fixed;
 size_t hle_glsl_fixed_slots(char *src, size_t cap);
 
+/* Vulkan largePoints capability (vk/vkdev.h HleCaps.large_points): when false,
+ * shaders must not emit gl_PointSize > 1.0. */
+extern bool g_hle_glsl_large_points;
+
 static inline const char *hle_push_glsl(void)
 {
     return g_hle_push_ssbo ? HLE_PUSH_SSBO_GLSL : HLE_PUSH_GLSL;

@@ -66,9 +66,22 @@ static bool powervr_or_turnip(const HleDriver *d)
     return powervr(d) || mesa_turnip(d);
 }
 
-static bool powervr_or_arm_proprietary(const HleDriver *d)
+/* malisx2 reports Arm's vendor and driver IDs; "malisx2" in driverInfo tells
+ * it apart. Some Arm quirks are blob bugs and must not apply to it. */
+static bool malisx2(const HleDriver *d)
 {
-    return powervr(d) || arm_proprietary(d);
+    return mali(d) && strstr(d->drv.driverInfo, "malisx2") != NULL;
+}
+
+/* Arm's own Mali driver. */
+static bool arm_blob(const HleDriver *d)
+{
+    return arm_proprietary(d) && !malisx2(d);
+}
+
+static bool powervr_or_arm_blob(const HleDriver *d)
+{
+    return powervr(d) || arm_blob(d);
 }
 
 static bool powervr_or_mali(const HleDriver *d)
@@ -95,19 +108,6 @@ static bool mali_g57(const HleDriver *d)
 static bool powervr_or_mali_g57(const HleDriver *d)
 {
     return powervr(d) || mali_g57(d);
-}
-
-/* malisx2 reports Arm's vendor and driver IDs; "malisx2" in driverInfo tells
- * it apart. Some Arm quirks are blob bugs and must not apply to it. */
-static bool malisx2(const HleDriver *d)
-{
-    return mali(d) && strstr(d->drv.driverInfo, "malisx2") != NULL;
-}
-
-/* Arm's own Mali driver. */
-static bool arm_blob(const HleDriver *d)
-{
-    return arm_proprietary(d) && !malisx2(d);
 }
 
 /* A G615 run by Arm's blob, not malisx2. */
@@ -194,7 +194,7 @@ static const HleQuirk k_quirks[] = {
     /* ARMSX2 (GSDeviceVK.cpp): "Arm's Mali blob crashes in
      * vkCmdPushDescriptorSetKHR even where it advertises the extension".
      * malisx2 is not the blob: it serves push descriptors, so it keeps them. */
-    { HLE_QUIRK_NO_PUSH_DESC, "no_push_desc", powervr_or_arm_proprietary },
+    { HLE_QUIRK_NO_PUSH_DESC, "no_push_desc", powervr_or_arm_blob },
     /* ARMSX2 after PPSSPP: depth vs stencil load ops that differ corrupt on Mali/PowerVR */
     { HLE_QUIRK_DS_SAME_LOAD, "ds_same_load", powervr_or_mali },
     /* ARMSX2 (tfx.glsl GPU_PROFILE_MALI) after PPSSPP's EQUAL_WZ_CORRUPTS_DEPTH */
@@ -240,6 +240,10 @@ static const HleQuirk k_quirks[] = {
      * releases between are untested, so on for Arm's driver before r40;
      * HAKUX_HLE_QUIRKS=+no_sem_wait tries it elsewhere. */
     { HLE_QUIRK_NO_SEM_WAIT, "no_sem_wait", arm_before_r40 },
+    /* PowerVR DXT (Pixel 10 Pro XL): disable FBCDC tile compression under
+     * VK_IMAGE_LAYOUT_GENERAL and avoid synchronous occlusion query stalls. */
+    { HLE_QUIRK_NO_FBCDC, "no_fbcdc", powervr },
+    { HLE_QUIRK_NO_OCCLUSION, "no_occlusion", powervr },
 };
 
 static uint32_t g_defaults;

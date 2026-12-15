@@ -95,6 +95,13 @@ static uint32_t mailbox_stub(NcKernel *k, uint32_t va)
     return stub;
 }
 
+static bool d3d_fix_on(void)
+{
+    char v[PROP_VALUE_MAX] = "";
+    hle_prop_get("debug.hakux.d3dfix", v);
+    return strcmp(v, "0") != 0;
+}
+
 static bool section_mapped(const NcVm *vm, uint32_t va, uint32_t len)
 {
     for (uint32_t p = va & ~(NC_PAGE - 1); p < va + len; p += NC_PAGE) {
@@ -117,10 +124,32 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
     if (!patch_apu) {
         nc_log("hakuX-native", "fixups: DirectSound mailbox waits left spinning (debug.hakux.apuspin=0)");
     }
+    const bool patch_d3d = d3d_fix_on();
+    if (!patch_d3d) {
+        nc_log("hakuX-native", "fixups: D3D push-buffer wait bypasses disabled (debug.hakux.d3dfix=0)");
+    }
+    /* Prefer dedicated D3D executable sections when present so generic short
+     * patterns cannot touch game logic or read-only data; fall back to
+     * executable sections when D3D is link-time-merged (e.g. D3D8LTCG -> .text). */
+    bool has_d3d_sec = false;
+    for (unsigned i = 0; i < xbe->nsections; i++) {
+        const HleXbeSection *s = &xbe->sections[i];
+        if ((s->flags & HLE_XBE_SEC_EXECUTABLE) &&
+            (!strcmp(s->name, "D3D") || !strcmp(s->name, "D3D8") || !strcmp(s->name, "D3D8LTCG"))) {
+            has_d3d_sec = true;
+            break;
+        }
+    }
     unsigned patched = 0;
     for (unsigned i = 0; i < xbe->nsections; i++) {
         const HleXbeSection *s = &xbe->sections[i];
-        const uint32_t scan_len = s->raw_size ? s->raw_size : s->vsize;
+        if (!(s->flags & HLE_XBE_SEC_EXECUTABLE)) {
+            continue;
+        }
+        uint32_t scan_len = s->vsize;
+        if (s->raw_size && s->raw_size < scan_len) {
+            scan_len = s->raw_size;
+        }
         if (!scan_len || !section_mapped(k->vm, s->va, scan_len)) {
             continue; /* not loaded at boot */
         }
@@ -146,6 +175,12 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
             }
         }
 
+        const bool is_d3d_sec = !strcmp(s->name, "D3D") || !strcmp(s->name, "D3D8") ||
+                                !strcmp(s->name, "D3D8LTCG");
+        if (!patch_d3d || (has_d3d_sec && !is_d3d_sec)) {
+            continue;
+        }
+
         /* Generic D3D push-buffer idle checks: test reg, 0x0FFFFFFF */
         for (unsigned n = 0; n < sizeof(k_d3d_pb_wait_modrm); n++) {
             const uint8_t needle[6] = {0xF7, k_d3d_pb_wait_modrm[n], 0xFF, 0xFF, 0xFF, 0x0F};
@@ -155,7 +190,7 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
                 while (dp + off < end && dp[off] >= 0x58 && dp[off] <= 0x5F) {
                     off++; /* preserve any number of pop reg instructions */
                 }
-                if (dp + off < end && dp[off] == 0x74) {
+                if (dp + off + 1 < end && dp[off] == 0x74) {
                     const uint32_t va = s->va + (uint32_t)(dp - base) + off;
                     uint8_t *site = nc_vm_host(k->vm, va);
                     site[0] = 0xEB; /* je -> jmp */
@@ -185,7 +220,7 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
         const uint8_t *bp = base;
         while ((bp = memmem(bp, (size_t)(end - bp), k_d3d_block_on_time_prefix, sizeof(k_d3d_block_on_time_prefix))) != NULL) {
             uint32_t off = 5;
-            if (bp + off < end && bp[off] == 0x73) {
+            if (bp + off + 1 < end && bp[off] == 0x73) {
                 const uint32_t va = s->va + (uint32_t)(bp - base) + off;
                 uint8_t *site = nc_vm_host(k->vm, va);
                 site[0] = 0x90; /* jae -> nop nop */

@@ -79,7 +79,7 @@ static int data(HlePusher *p, uint32_t put, HlePbFetch fetch, void *ctx, const H
             }
             k = 1;
         }
-        p->get += 4 * k;
+        __atomic_store_n(&p->get, p->get + 4 * k, __ATOMIC_RELAXED);
         p->left -= k;
         p->data += k;
         p->words += k;
@@ -126,9 +126,9 @@ int hle_pb_pusher_run(HlePusher *p, uint32_t put, HlePbFetch fetch, void *fetch_
             p->branches++;
             p->words++;
             if ((w & 0xE0000003u) == 0x20000000u) {        /* old jump */
-                p->get = w & 0x1FFFFFFCu;
+                __atomic_store_n(&p->get, w & 0x1FFFFFFCu, __ATOMIC_RELAXED);
             } else if ((w & 3) == 1) {                      /* jump */
-                p->get = w & ~3u;
+                __atomic_store_n(&p->get, w & ~3u, __ATOMIC_RELAXED);
             } else if ((w & 3) == 2) {                      /* call */
                 if (sink->branch) {
                     sink->branch(sink->opaque, p);
@@ -138,7 +138,7 @@ int hle_pb_pusher_run(HlePusher *p, uint32_t put, HlePbFetch fetch, void *fetch_
                 }
                 p->sub_active = true;
                 p->sub_return = p->get + 4;
-                p->get = w & ~3u;
+                __atomic_store_n(&p->get, w & ~3u, __ATOMIC_RELAXED);
             } else {                                        /* return */
                 if (sink->branch) {
                     sink->branch(sink->opaque, p);
@@ -147,7 +147,7 @@ int hle_pb_pusher_run(HlePusher *p, uint32_t put, HlePbFetch fetch, void *fetch_
                     return fail(p, HLE_PB_ERR_RETURN, w);
                 }
                 p->sub_active = false;
-                p->get = p->sub_return;
+                __atomic_store_n(&p->get, p->sub_return, __ATOMIC_RELAXED);
             }
             continue;
         }
@@ -156,7 +156,7 @@ int hle_pb_pusher_run(HlePusher *p, uint32_t put, HlePbFetch fetch, void *fetch_
             return fail(p, HLE_PB_ERR_INVALID, w);
         }
         branches = 0;
-        p->get += 4;
+        __atomic_store_n(&p->get, p->get + 4, __ATOMIC_RELAXED);
         p->words++;
         p->headers++;
         p->method = w & 0x1FFCu;

@@ -7,6 +7,7 @@
 #include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/tex/xdk.h"
 #include "hw/xbox/hle/vk/back_int.h"
+#include "hw/xbox/hle/vk/quirks.h"
 
 #define T (g_hvk.t)
 #define HLE_MAX_VK_SURF 256
@@ -387,9 +388,16 @@ bool hle_surf_ensure(HleVkSurf *s)
         return false;
     }
     bool depth = !(s->aspect & VK_IMAGE_ASPECT_COLOR_BIT);
+    /* PowerVR D-Series: bare MUTABLE_FORMAT_BIT (no VkImageFormatListCreateInfo)
+     * disables FBCDC tile compression, preventing tile header desync under
+     * VK_IMAGE_LAYOUT_GENERAL (quirks.h HLE_QUIRK_NO_FBCDC). */
+    VkImageCreateFlags flags = s->nfaces == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    if (!depth && hle_quirk(HLE_QUIRK_NO_FBCDC)) {
+        flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+    }
     VkImageCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-        .flags = s->nfaces == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0,
+        .flags = flags,
         .format = s->fmt, .extent = { s->w, s->h, 1 }, .mipLevels = s->nlevels,
         .arrayLayers = s->nfaces, .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,

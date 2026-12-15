@@ -1587,20 +1587,23 @@ void hle_pbd_display(uint32_t pa, bool flip)
  * title idle: the frame the console shows, presented (the newest such; the
  * ones before it go). Heroes draws its tutorial prompts once over the scene
  * and waits on a button: no flip came to present them. */
-static bool present_flipped(void)
+static bool present_flipped(bool allow_unflipped)
 {
     const size_t n = ARRAY_SIZE(g_pd.pend);
     uint32_t tail = __atomic_load_n(&g_pd.pend_tail, __ATOMIC_ACQUIRE), take, id;
+    bool had_flip = false;
     do {
         const uint32_t head = __atomic_load_n(&g_pd.pend_head, __ATOMIC_ACQUIRE);
         take = head;
+        had_flip = false;
         for (uint32_t i = tail; i != head; i++) {
             if (g_pd.pend_flipped[i % n]) {
                 take = i;
+                had_flip = true;
             }
         }
         if (take == head) {
-            if (tail != head) {
+            if (allow_unflipped && tail != head) {
                 take = head - 1;
             } else {
                 return false;
@@ -1613,7 +1616,7 @@ static bool present_flipped(void)
     hle_hitch_frame(id, HLE_FR_FLIP);
     hle_disp_present(id);
     fps_log();
-    if (g_pd.flipped_presents++ < 4) {
+    if (had_flip && g_pd.flipped_presents++ < 4) {
         hle_log("hakuX-hle-pb", "scanout: swap %u, flipped before it came, had no flip since: shown "
                 "(first 4 logged)", id);
     }
@@ -1643,7 +1646,7 @@ void hle_pbd_scanout(void)
     if (!g_pd.on || !g_pd.shown_id || !hle_pbd_scan_due()) {
         return;
     }
-    if (present_flipped()) {
+    if (present_flipped(false)) {
         return;
     }
     /* What the CPU wrote there (not a target the CPU uses from now on: its
@@ -1654,6 +1657,7 @@ void hle_pbd_scanout(void)
     const PbObj *so = obj_of(g_pd.shown_id);
     const bool gpu = !cpu && so && so->written != g_pd.shown_written;
     if (!cpu && !gpu) {
+        present_flipped(true);
         return;
     }
     /* swaps still waiting for their flip this long get none: D3D shows the

@@ -189,5 +189,6 @@ bool nc_present_frame(struct ANativeWindow *win)
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
     hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key);
+    nc_adpf_frame(now_ns(), hle_disp_stats().presented);
     return true;
 }
