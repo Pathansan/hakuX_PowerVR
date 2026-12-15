@@ -46,6 +46,9 @@ static bool import(AHardwareBuffer *ahb, bool bda)
     int mt = hle_vk_memtype(props.memoryTypeBits,
                             VK_MEMORY_PROPERTY_HOST_CACHED_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
     if (mt < 0) {
+        mt = hle_vk_memtype(props.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
+    }
+    if (mt < 0) {
         mt = hle_vk_memtype(props.memoryTypeBits, 0, 0);
     }
     VkMemoryDedicatedAllocateInfo ded = {

@@ -485,7 +485,11 @@ int hle_vk_init(void)
             c->bc &= (bp.optimalTilingFeatures & want) == want;
         }
     }
-    c->vids = e_vids && q_vids.vertexInputDynamicState;
+    const bool is_powervr = v->props.vendorID == 0x1010 ||
+                            strstr(v->props.deviceName, "PowerVR") != NULL;
+    /* PowerVR drops dynamic vertex input across pipeline binds; bake layouts
+     * into the pipeline (PipeKey.vi) and skip VK_EXT_vertex_input_dynamic_state. */
+    c->vids = !is_powervr && e_vids && q_vids.vertexInputDynamicState;
     c->push = v->props.limits.maxPushConstantsSize >= HLE_PUSH_BYTES;
     c->push_desc = e_pd;
     c->cbc_any = q_cbc.customBorderColorWithoutFormat &&
@@ -505,14 +509,12 @@ int hle_vk_init(void)
     c->ahb = e_ahb;
     c->max_lod_bias = v->props.limits.maxSamplerLodBias;
     /* (unused, enabled where present: on 1.3 only; avoid on PowerVR DXT where
-     * VK_EXT_graphics_pipeline_library is problematic) */
-    const bool is_powervr = v->props.vendorID == 0x1010 ||
-                            strstr(v->props.deviceName, "PowerVR") != NULL;
+     * GPL / EDS3 extensions are unneeded and problematic) */
     c->gpl = v13 && e_gpl && q_gpl.graphicsPipelineLibrary && !is_powervr;
     c->eds3 = v13 && e_eds3 && q_eds3.extendedDynamicState3ColorBlendEnable &&
               q_eds3.extendedDynamicState3ColorBlendEquation &&
               q_eds3.extendedDynamicState3ColorWriteMask &&
-              q_eds3.extendedDynamicState3LogicOpEnable;
+              q_eds3.extendedDynamicState3LogicOpEnable && !is_powervr;
     c->descriptor_buffer = has_ext(ext, ne, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
     c->maint5 = has_ext(ext, ne, "VK_KHR_maintenance5");
     /* local read is dynamic rendering's: 1.3 devices only */
@@ -546,7 +548,7 @@ int hle_vk_init(void)
 
     /* Enable exactly the features used (never "everything supported"), and
      * those the floor used to need where present (Adreno's device as before). */
-    const bool u_vids = e_vids && q_vids.vertexInputDynamicState;
+    const bool u_vids = c->vids;
     const bool u_eds2 = v13 ? e_eds2 && q_eds2.extendedDynamicState2 : c->eds2;
     const bool u_pv = e_pv && q_pv.provokingVertexLast;
     const bool u_dce = e_dce && q_dce.depthClipEnable;
@@ -723,9 +725,10 @@ int hle_vk_init(void)
             c->local_read, c->fbfetch, c->cache_control, c->swapchain);
     hle_log("hakuX-hle-back", "vk: bc=%d vids=%d push=%d push_desc=%d cbc=%d cbc_any=%d "
             "x4444=%d d24s8=%d bda=%d ahb=%d vk13=%d dyn_render=%d sync2=%d eds1=%d eds2=%d "
-            "bindless=%d depth_clamp=%d (0: the substitute runs)", c->bc, c->vids, c->push,
-            c->push_desc, c->cbc, c->cbc_any, c->x4444, c->d24s8, c->bda, c->ahb, c->vk13,
-            c->dyn_render, c->sync2, c->eds1, c->eds2, c->bindless, c->depth_clamp);
+            "bindless=%d depth_clamp=%d large_points=%d (0: the substitute runs)", c->bc, c->vids,
+            c->push, c->push_desc, c->cbc, c->cbc_any, c->x4444, c->d24s8, c->bda, c->ahb,
+            c->vk13, c->dyn_render, c->sync2, c->eds1, c->eds2, c->bindless, c->depth_clamp,
+            c->large_points);
     hle_quirks_init(v->phys);           /* what this driver needs worked around */
     return 0;
 }
