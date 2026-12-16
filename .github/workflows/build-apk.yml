@@ -110,13 +110,9 @@ jobs:
           DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
-            KS_DIR="${ANDROID_USER_HOME:-$HOME/.android}"
-            mkdir -p "$KS_DIR" "$HOME/.android"
-            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS_DIR/debug.keystore"
-            if [ "$KS_DIR" != "$HOME/.android" ]; then
-              cp "$KS_DIR/debug.keystore" "$HOME/.android/debug.keystore"
-            fi
-            echo "Restored persistent debug keystore ($KS_DIR/debug.keystore)"
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > android/debug.keystore
+            chmod 600 android/debug.keystore
+            echo "Restored persistent android/debug.keystore ($(wc -c < android/debug.keystore) bytes)"
           else
             echo "DEBUG_KEYSTORE_B64 not set; Gradle will generate an ephemeral debug keystore"
           fi

@@ -7,6 +7,7 @@ plugins {
   id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val ciDebugKeystore = rootProject.file("debug.keystore")
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 val hasKeystoreProperties = keystorePropertiesFile.exists()
@@ -31,8 +32,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = 12
-    versionName = "1.3.0e"
+    versionCode = 13
+    versionName = "1.3.0f"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
@@ -44,6 +45,14 @@ android {
   }
 
   signingConfigs {
+    if (ciDebugKeystore.exists()) {
+      create("ciDebug") {
+        storeFile = ciDebugKeystore
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
+    }
     if (hasReleaseKeystore) {
       create("release") {
         storeFile = file(keystoreProperties.getProperty("storeFile"))
@@ -56,6 +65,9 @@ android {
 
   buildTypes {
     debug {
+      if (ciDebugKeystore.exists()) {
+        signingConfig = signingConfigs.getByName("ciDebug")
+      }
       applicationIdSuffix = ".debug"
       resValue("string", "app_name", "hakuXPVR")
       ndk {
