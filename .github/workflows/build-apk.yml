@@ -105,6 +105,22 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
+      - name: Restore persistent debug keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            KS_DIR="${ANDROID_USER_HOME:-$HOME/.android}"
+            mkdir -p "$KS_DIR" "$HOME/.android"
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS_DIR/debug.keystore"
+            if [ "$KS_DIR" != "$HOME/.android" ]; then
+              cp "$KS_DIR/debug.keystore" "$HOME/.android/debug.keystore"
+            fi
+            echo "Restored persistent debug keystore ($KS_DIR/debug.keystore)"
+          else
+            echo "DEBUG_KEYSTORE_B64 not set; Gradle will generate an ephemeral debug keystore"
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: |
