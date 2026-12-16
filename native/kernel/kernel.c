@@ -47,17 +47,17 @@ static const NcKExport *k_by_ordinal[NC_KORDINAL_MAX];
  * their caches by free memory (Forza) 3 MiB short; 512 KiB, ~35 KiB of it
  * used, left Amped 2 188 KiB short of the 1.4 MiB block its first level's
  * load asks for (its heap took the rest at boot): the call failed and it
- * wrote through the null pointer. The first chunk sits just above the
- * kernel, where the Xbox kernel's own memory ends: titles lay out physical
- * memory at fixed addresses from there (Halo, from 0x61000) and below the
- * top MiB (Burnout 2, 0x2377000-0x3F00000 in 73 blocks at start), and a
- * chunk 512 KiB under the top reserve stood in Burnout 2's 6.25 MiB block:
- * the call failed and its traffic data, pointers baked for those
- * addresses, faulted at the first race's load. The pool's later chunks
- * still come from the top (nc_vm_alloc_phys_high): one taken before a title
- * lays out its memory there would stand in it the same way. */
+ * wrote through the null pointer. The kernel area stops at NC_KERNEL_SIZE
+ * (96 KiB, above K_FAST_END) and the first pool chunk sits just above it,
+ * leaving [0x38000, 0x61000) free below Halo's fixed block at 0x61000 so
+ * bounded < 16 MiB D3D allocations (e.g. visibility test tables, capped at
+ * 0x00FFFFFF) still have physical pages once Halo fills 0x61000..0x19a6000.
+ * The pool's later chunks still come from the top (nc_vm_alloc_phys_high):
+ * one taken before a title lays out its memory there would stand in it the
+ * same way (Burnout 2, 0x2377000-0x3F00000 in 73 blocks at start). */
 #define POOL_SIZE  0x00010000u
 #define POOL_BASE  (NC_KERNEL_PA + NC_KERNEL_SIZE)
+_Static_assert(K_FAST_END <= NC_KERNEL_SIZE, "kernel area fits inside NC_KERNEL_SIZE");
 _Static_assert(POOL_BASE + POOL_SIZE <= 0x61000, "the pool's first range under Halo's fixed block");
 
 /* A savestate is loading: the pool's first range where the boot that made

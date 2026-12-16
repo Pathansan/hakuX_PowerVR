@@ -425,14 +425,29 @@ static bool relocate(NcVm *vm, uint32_t q, uint32_t to)
     return true;
 }
 
+static bool phys_window_bounds(const NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align,
+                               uint32_t *pages_out, uint32_t *step_out, uint32_t *first_out, uint32_t *last_out)
+{
+    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
+    const uint64_t step = align > NC_PAGE ? ((uint64_t)align + NC_PAGE - 1) / NC_PAGE : 1;
+    const uint64_t step_bytes = step * NC_PAGE;
+    const uint64_t first = ((uint64_t)lo + step_bytes - 1) / step_bytes * step;
+    const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
+    if (last < pages || first > last - pages) {
+        return false;
+    }
+    *pages_out = pages;
+    *step_out = (uint32_t)step;
+    *first_out = (uint32_t)first;
+    *last_out = last;
+    return true;
+}
+
 uint32_t nc_vm_alloc_phys_compact(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align, uint32_t *moved)
 {
     *moved = 0;
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
-    const uint32_t step = (align > NC_PAGE ? align : NC_PAGE) / NC_PAGE;
-    const uint32_t first = nc_align_up(lo, step * NC_PAGE) / NC_PAGE;
-    const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
-    if (last < pages || first > last - pages) {
+    uint32_t pages, step, first, last;
+    if (!phys_window_bounds(vm, len, lo, hi, align, &pages, &step, &first, &last)) {
         return UINT32_MAX;
     }
     const uint32_t free_all = free_pages(vm);
@@ -491,11 +506,8 @@ uint32_t nc_vm_alloc_phys_compact(NcVm *vm, uint32_t len, uint32_t lo, uint32_t 
 uint32_t nc_vm_alloc_phys_top(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align, uint32_t *moved)
 {
     *moved = 0;
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
-    const uint32_t step = (align > NC_PAGE ? align : NC_PAGE) / NC_PAGE;
-    const uint32_t first = nc_align_up(lo, step * NC_PAGE) / NC_PAGE;
-    const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
-    if (last < pages || first > last - pages) {
+    uint32_t pages, step, first, last;
+    if (!phys_window_bounds(vm, len, lo, hi, align, &pages, &step, &first, &last)) {
         return UINT32_MAX;
     }
     /* A window over a page that can't move fails, and so does every other
@@ -601,15 +613,24 @@ static uint32_t smallest_run(const NcVm *vm, uint32_t first, uint32_t last, uint
 /* Best fit: the smallest free run that holds it, so that small and
  * long-lived allocations (page tables) fill holes and leave the
  * large runs whole for MmAllocateContiguousMemory; from the top end of the
- * run, the highest of equals, so the kernel's own memory stays high (low RAM
- * is the title's: nc_vm_alloc_at; the pool's first range sits just above
- * the kernel, kernel.c POOL_BASE). */
+ * run, the highest of equals, so the kernel's own memory stays high.
+ * Leave the lowest 1 MiB for bounded low-memory contiguous requests (such
+ * as < 16 MiB D3D tables once a title claims fixed low RAM from 0x61000)
+ * unless no higher run fits. */
+#define NC_LOW_RESERVE 0x100000u
+
 uint32_t nc_vm_alloc_phys(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi)
 {
     const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
     const uint32_t first = lo / NC_PAGE, last = (hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
-    uint32_t run;
-    uint32_t p = smallest_run(vm, first, last, pages, &run);
+    uint32_t run, p = UINT32_MAX;
+    const uint32_t low = NC_LOW_RESERVE / NC_PAGE;
+    if (first < low && last > low) {
+        p = smallest_run(vm, low, last, pages, &run);
+    }
+    if (p == UINT32_MAX) {
+        p = smallest_run(vm, first, last, pages, &run);
+    }
     if (p == UINT32_MAX) {
         return UINT32_MAX;
     }
