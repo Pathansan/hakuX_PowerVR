@@ -29,6 +29,7 @@ set(HLE_PURE_SOURCES
   ${REPO_ROOT}/hw/xbox/hle/shader/psh.c
   ${REPO_ROOT}/hw/xbox/hle/pb/pusher.c
   ${REPO_ROOT}/native/core/cheats.c
+  ${REPO_ROOT}/native/core/xdvdir.c
   ${REPO_ROOT}/native/kernel/d3dwait.c
   ${NC_DEPS}/root/subprojects/nv2a_vsh_cpu/src/nv2a_vsh_disassembler.c
 )
@@ -58,6 +59,7 @@ hle_test(test_psh)
 hle_test(test_apu_hrtf)
 hle_test(test_cheats)
 hle_test(test_d3dwait)
+hle_test(test_xdvdir)
 hle_test(test_vkcompat)
 # vk/compat_map.h: the Khronos headers alone (SDL3's copy)
 target_include_directories(test_vkcompat PRIVATE ${NC_DEPS}/SDL3/src/video/khronos)

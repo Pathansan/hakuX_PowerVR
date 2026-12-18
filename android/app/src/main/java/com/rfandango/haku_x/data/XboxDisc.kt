@@ -179,20 +179,23 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
       val wanted = target.lowercase(Locale.ROOT)
       val capacity = dir.capacity()
 
-      fun search(offset: Int, depth: Int): Long? {
-        if (depth > 64 || offset < 0 || offset + 14 > capacity) return null
+      /* a tree of any depth (some tools write one long chain), each entry once */
+      val seen = HashSet<Int>()
+      val todo = ArrayDeque(listOf(0))
+      while (todo.isNotEmpty()) {
+        val offset = todo.removeLast()
+        if (offset + 14 > capacity || !seen.add(offset)) continue
         val left = dir.getShort(offset).toInt() and 0xFFFF
         val right = dir.getShort(offset + 2).toInt() and 0xFFFF
         val sector = dir.getInt(offset + 4).toLong() and MASK
         val nameLen = dir.get(offset + 13).toInt() and 0xFF
-        if (offset + 14 + nameLen > capacity) return null
+        if (offset + 14 + nameLen > capacity) continue
         val name = ByteArray(nameLen) { dir.get(offset + 14 + it) }
         if (String(name, Charsets.US_ASCII).lowercase(Locale.ROOT) == wanted) return sector
-        if (left != 0 && left != 0xFFFF) search(left * 4, depth + 1)?.let { return it }
-        if (right != 0 && right != 0xFFFF) search(right * 4, depth + 1)?.let { return it }
-        return null
+        if (right != 0 && right != 0xFFFF) todo.addLast(right * 4)
+        if (left != 0 && left != 0xFFFF) todo.addLast(left * 4)
       }
-      return search(0, 0)
+      return null
     }
   }
 }

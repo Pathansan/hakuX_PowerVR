@@ -9,6 +9,7 @@
  *   u8 attributes, u8 name length, name
  */
 #include "native/core/xdvdfs.h"
+#include "native/core/xdvdir.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -81,27 +82,33 @@ static bool name_eq(const uint8_t *a, size_t alen, const char *b, size_t blen)
     return true;
 }
 
-/* Depth-first over the whole tree: robust against any ordering differences. */
-static bool dir_search(const uint8_t *dir, uint32_t size, uint32_t off, const char *name,
-                       size_t namelen, NcDiscFile *out, unsigned depth)
+/* The whole directory, not down its tree by name: robust against any ordering
+ * differences. */
+typedef struct Search {
+    const char *name;
+    size_t len;
+    NcDiscFile *out;
+    bool found;
+} Search;
+
+static bool search_entry(void *opaque, const uint8_t *e)
 {
-    if (off + 14 > size || depth > 64) {
-        return false;
-    }
-    const uint8_t *e = dir + off;
-    uint16_t left = nc_rd16(e), right = nc_rd16(e + 2);
-    if (left == 0xFFFF && right == 0xFFFF && e[12] == 0xFF) {
-        return false; /* padding */
-    }
-    uint8_t nlen = e[13];
-    if (off + 14 + nlen <= size && name_eq(e + 14, nlen, name, namelen)) {
-        out->sector = nc_rd32(e + 4);
-        out->size = nc_rd32(e + 8);
-        out->attr = e[12];
+    Search *s = opaque;
+    if (!name_eq(e + 14, e[13], s->name, s->len)) {
         return true;
     }
-    return (left && left != 0xFFFF && dir_search(dir, size, left * 4u, name, namelen, out, depth + 1)) ||
-           (right && right != 0xFFFF && dir_search(dir, size, right * 4u, name, namelen, out, depth + 1));
+    s->out->sector = nc_rd32(e + 4);
+    s->out->size = nc_rd32(e + 8);
+    s->out->attr = e[12];
+    s->found = true;
+    return false;
+}
+
+static bool dir_search(const uint8_t *dir, uint32_t size, const char *name, size_t namelen, NcDiscFile *out)
+{
+    Search s = {name, namelen, out, false};
+    nc_xdvdir_walk(dir, size, search_entry, &s);
+    return s.found;
 }
 
 /* the disc's own files */
@@ -129,7 +136,7 @@ static bool disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
         }
         bool ok = pread_all(d->fd, dir, cur.size,
                             d->part_off + (uint64_t)cur.sector * NC_XDVDFS_SECTOR) &&
-                  dir_search(dir, cur.size, 0, p, (size_t)(end - p), &cur, 0);
+                  dir_search(dir, cur.size, p, (size_t)(end - p), &cur);
         free(dir);
         if (!ok) {
             return false;

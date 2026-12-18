@@ -14,6 +14,7 @@
 #include "native/kernel/kernel.h"
 #include "native/core/irq.h"
 #include "native/core/xdvdfs.h"
+#include "native/core/xdvdir.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -2102,31 +2103,26 @@ typedef struct DirEntry {
     bool dir;
 } DirEntry;
 
-static void disc_dir_walk(const uint8_t *dir, uint32_t size, uint32_t off, DirEntry *out, unsigned *n, unsigned cap,
-                          unsigned depth)
+typedef struct DiscList {
+    DirEntry *out;
+    unsigned *n, cap;
+} DiscList;
+
+static bool disc_entry(void *opaque, const uint8_t *e)
 {
-    if (off + 14 > size || depth > 64 || *n >= cap) {
-        return;
-    }
-    const uint8_t *e = dir + off;
-    const uint16_t left = nc_rd16(e), right = nc_rd16(e + 2);
-    if (left == 0xFFFF && right == 0xFFFF && e[12] == 0xFF) {
-        return;
-    }
-    if (left && left != 0xFFFF) { /* 0: no subtree */
-        disc_dir_walk(dir, size, left * 4u, out, n, cap, depth + 1);
+    DiscList *l = opaque;
+    if (*l->n >= l->cap) {
+        return false;
     }
     const uint8_t nlen = e[13];
-    if (*n < cap && off + 14 + nlen <= size && nlen < sizeof(out->name)) {
-        DirEntry *d = &out[(*n)++];
+    if (nlen < sizeof(l->out->name)) {
+        DirEntry *d = &l->out[(*l->n)++];
         memcpy(d->name, e + 14, nlen);
         d->name[nlen] = 0;
         d->size = nc_rd32(e + 8);
         d->dir = e[12] & 0x10;
     }
-    if (right && right != 0xFFFF) {
-        disc_dir_walk(dir, size, right * 4u, out, n, cap, depth + 1);
-    }
+    return true;
 }
 
 /* A mod's file or folder in a disc folder's listing (nc_disc_overlay_list):
@@ -2161,7 +2157,8 @@ static unsigned list_dir(NcKernel *k, const NcFile *nf, DirEntry *out, unsigned 
         if (nf->disc.size && nf->disc.sector < NC_DISC_OVERLAY) {
             uint8_t *dir = malloc(nf->disc.size);
             if (dir && nc_disc_read(k->disc, &nf->disc, 0, dir, nf->disc.size)) {
-                disc_dir_walk(dir, nf->disc.size, 0, out, &n, cap, 0);
+                DiscList l = {out, &n, cap};
+                nc_xdvdir_walk(dir, nf->disc.size, disc_entry, &l);
             }
             free(dir);
         }

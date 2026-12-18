@@ -58,6 +58,7 @@ add_library(hakux_native STATIC
   core/jmp.c
   core/vm.c
   core/xdvdfs.c
+  core/xdvdir.c
   core/xbe_load.c
   core/mods.c
   core/options.c
