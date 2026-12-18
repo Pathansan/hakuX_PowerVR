@@ -715,6 +715,7 @@ int hle_draw_init(void)
     g_hle_glsl_zclamp = !g_hvk.caps.depth_clamp;
     g_hle_glsl_fixed = !g_hvk.caps.bindless;
     g_hle_glsl_large_points = g_hvk.caps.large_points;
+    g_hle_glsl_fp16_unorm = hle_quirk(HLE_QUIRK_FP16_UNORM);
     if (g_hle_push_ssbo && !push_ring_init()) {
         hle_log("hakuX-hle-back", "push blocks: no storage buffer ring");
         return -1;

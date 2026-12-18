@@ -261,8 +261,12 @@ extern bool g_hle_glsl_fixed;
 size_t hle_glsl_fixed_slots(char *src, size_t cap);
 
 /* Vulkan largePoints capability (vk/vkdev.h HleCaps.large_points): when false,
- * shaders must not emit gl_PointSize > 1.0. */
+ * shaders write gl_PointSize 1.0 (a point list's shader must write one). */
 extern bool g_hle_glsl_large_points;
+
+/* HLE_QUIRK_FP16_UNORM (vk/quirks.h): texture samples arrive rounded to FP16.
+ * Read when the back end starts: it changes the shaders. */
+extern bool g_hle_glsl_fp16_unorm;
 
 static inline const char *hle_push_glsl(void)
 {

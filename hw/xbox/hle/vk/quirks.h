@@ -109,6 +109,11 @@ enum {
      * DVFS to 396 MHz: skip GPU occlusion queries and report tests visible
      * (vk/back.c). */
     HLE_QUIRK_NO_OCCLUSION = 1u << 16,
+    /* PowerVR D-Series: UNORM samples come back rounded to FP16, under the
+     * exact n / 255 for half the 8-bit values: a combiner MUX on r0.a's LSB
+     * rounds them back up (shader/psh.c). Read when the back end starts: it
+     * changes the shaders. */
+    HLE_QUIRK_FP16_UNORM = 1u << 17,
 };
 
 extern uint32_t g_hle_quirks;

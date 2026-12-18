@@ -40,6 +40,7 @@ bool g_hle_glsl_zw;                     /* ff.h */
 bool g_hle_glsl_zclamp;                 /* ff.h */
 bool g_hle_glsl_fixed;                  /* ff.h */
 bool g_hle_glsl_large_points = true;    /* ff.h */
+bool g_hle_glsl_fp16_unorm;             /* ff.h */
 
 size_t hle_glsl_fixed_slots(char *src, size_t cap)
 {
@@ -195,7 +196,9 @@ size_t hle_ff_vs_glsl(const HleFfVsKey *k, char *buf, size_t cap)
     /* point size: POINTSIZE or the vertex PSIZE, scaled by the eye distance
      * (D3D8: viewport height * sqrt(1 / (A + B d + C d^2))), clamped, in
      * target pixels */
-    if (k->points && g_hle_glsl_large_points) {
+    if (k->points && !g_hle_glsl_large_points) {
+        put(&b, "  gl_PointSize = 1.0;\n");
+    } else if (k->points) {
         unsigned P = HLE_FFU_POINT;
         put(&b, "  { float ps = %s;\n", (k->fvf & HLE_FVF_PSIZE) ? "iPSize" : "f[104].x");
         if (k->points == 2 && xf) {

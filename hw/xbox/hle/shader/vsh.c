@@ -335,6 +335,8 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
     }
     if (g_hle_glsl_large_points) {
         put(&b, "  gl_PointSize = max(oPts.x, 1.0) * float(max((pc.flags >> 16) & 255u, 1u));\n");
+    } else {
+        put(&b, "  gl_PointSize = 1.0;\n");
     }
     put(&b, /* screen space -> clip space (the NV2A rasterizer's subpixel
              * placement, ff.h) */

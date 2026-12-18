@@ -143,10 +143,12 @@ static void stage(Buf *b, const HlePshKey *k, unsigned s)
     }
     /* MSB: bit 7 of the 8-bit value (D3D cnd: r0.a > 0.5); 1.0 * 0.5 is
      * 0xFF >> 1 = 0x7F, clear, and a bias's 0.5 is 0x80, set (b->half).
-     * +0.01 guards against ~FP16 TPU UNORM underflow on PowerVR (64/255 * 255
-     * = 63.999) while keeping 0.5 * 255 = 127.5 truncated to 127. */
+     * The LSB: a sample rounded to FP16 (PowerVR) lands up to 0.0623 under
+     * its 8-bit value (64/255 * 255 = 63.999), which would truncate to the
+     * value below; +0.07 covers all 256 and keeps 0.5 * 255 = 127.5 at 127. */
     put(b, "    bool mx = %s;\n", (k->count & 0x100) ? "r0.a > 0.5"
-                                                   : "(int(floor(r0.a * 255.0 + 0.01)) & 1) != 0");
+           : g_hle_glsl_fp16_unorm ? "(uint(max(r0.a, 0.0) * 255.0 + 0.07) & 1u) == 1u"
+                                   : "(uint(r0.a * 255.0) & 1u) == 1u");
     put(b, "    vec3 ab = %s, cd = %s;\n", (ro & 0x2000) ? "vec3(dot(A, B))" : "A * B",
         (ro & 0x1000) ? "vec3(dot(C, D))" : "C * D");
     put(b, "    vec3 ms = %s;\n", (ro & 0x4000) ? "mx ? cd : ab" : "ab + cd");

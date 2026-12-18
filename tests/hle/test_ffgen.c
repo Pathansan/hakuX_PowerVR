@@ -228,6 +228,11 @@ static void test_points(void)
     HT_CHECK(strstr(buf, "gl_PointSize = clamp(ps, f[104].y, f[104].z) * f[105].w") != NULL);
     HT_CHECK(strstr(buf, "inversesqrt") != NULL);
     dump("points", "vert");
+    g_hle_glsl_large_points = false;    /* no largePoints: a size all the same */
+    HT_CHECK(hle_ff_vs_glsl(&vk, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "  gl_PointSize = 1.0;") != NULL);
+    HT_CHECK(strstr(buf, "iPSize;\n  { float ps") == NULL);
+    g_hle_glsl_large_points = true;
     vk.fvf = 0x164;                     /* XYZRHW | PSIZE | DIFFUSE | TEX1: constant size */
     vk.ntex = 1;
     HT_CHECK(hle_ff_vs_glsl(&vk, buf, sizeof(buf)) > 0);

@@ -244,6 +244,7 @@ static const HleQuirk k_quirks[] = {
      * VK_IMAGE_LAYOUT_GENERAL and avoid synchronous occlusion query stalls. */
     { HLE_QUIRK_NO_FBCDC, "no_fbcdc", powervr },
     { HLE_QUIRK_NO_OCCLUSION, "no_occlusion", powervr },
+    { HLE_QUIRK_FP16_UNORM, "fp16_unorm", powervr },
 };
 
 static uint32_t g_defaults;
@@ -292,7 +293,7 @@ static uint32_t apply(uint32_t mask, const char *spec)
 
 static void set(uint32_t mask, const char *why)
 {
-    char on[256], def[256];
+    char on[384], def[384];
     g_hle_quirks = mask;
     names(mask, on, sizeof(on));
     names(g_defaults, def, sizeof(def));

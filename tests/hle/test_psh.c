@@ -147,6 +147,22 @@ static void test_dot_mux(void)
     HT_CHECK(strstr(buf, "if (vTex2.y < 0.0) discard;") != NULL);
 }
 
+/* a MUX on r0.a's LSB: samples rounded to FP16 (PowerVR) are rounded back up */
+static void test_mux_lsb(void)
+{
+    uint32_t rs[HLE_PS_REGS] = { 0 };
+    rs[HLE_PS_RGB_OUT] = (R_R0 << 8) | 0x4000;
+    rs[HLE_PS_COUNT] = 1;
+    HlePshKey k;
+    hle_psh_key(rs, &k);
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "bool mx = (uint(r0.a * 255.0) & 1u) == 1u;") != NULL);
+    g_hle_glsl_fp16_unorm = true;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "bool mx = (uint(max(r0.a, 0.0) * 255.0 + 0.07) & 1u) == 1u;") != NULL);
+    g_hle_glsl_fp16_unorm = false;
+}
+
 /* Halo 2's scope mask: r0.a = 0.5 - t0.b (HALFBIAS_NEGATE), then a MUX on
  * its MSB picks black (CD) where t0.b is 0: the bias's 0.5 is 0x80 / 0xFF
  * in shaders that MUX on the MSB, 0.5 in the others */
@@ -286,6 +302,7 @@ int main(void)
     HT_RUN(test_modulate);
     HT_RUN(test_final_fog);
     HT_RUN(test_dot_mux);
+    HT_RUN(test_mux_lsb);
     HT_RUN(test_mux_bias);
     HT_RUN(test_reflect);
     HT_RUN(test_shadow_project);
