@@ -489,7 +489,7 @@ static void publish_get(void)
     g_pb.last_sub = p->sub_active ? p->sub_return | 1 : 0;
     hle_host_gpu_reg_set(NV_PFIFO_CACHE1_DMA_SUBROUTINE, g_pb.last_sub);
     hle_host_gpu_reg_set(NV_PFIFO_CACHE1_DMA_GET, p->get);
-    g_pb.last_get = p->get;
+    __atomic_store_n(&g_pb.last_get, p->get, __ATOMIC_RELEASE);
 }
 
 /* ---- the 2D classes ---- */
@@ -919,7 +919,7 @@ static void consume_pass(void)
     uint32_t put = hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_PUT);
     if (!dma_object(&base, &limit, &inst)) {
         hle_host_gpu_reg_set(NV_PFIFO_CACHE1_DMA_GET, put);    /* nothing to read it with */
-        g_pb.last_get = put;
+        __atomic_store_n(&g_pb.last_get, put, __ATOMIC_RELEASE);
         /* the channel is being set up again (CreateDevice resets GET / PUT
          * and the DMA object): the decoder starts over from the registers
          * once it is back. Synced to its old object, it went on from its own
@@ -1524,10 +1524,17 @@ void hle_pb_debug_pos(uint32_t *get, uint32_t *put)
 
 uint32_t hle_pb_live_get(void)
 {
-    if (!g_pb.on || !__atomic_load_n(&g_pb.synced, __ATOMIC_ACQUIRE)) {
-        return hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_GET);
+    const uint32_t reg = hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_GET);
+    /* a register that isn't the decoder's last word is the guest's own write
+     * (a channel set-up), which the decoder hasn't taken yet */
+    if (!g_pb.on || !__atomic_load_n(&g_pb.synced, __ATOMIC_ACQUIRE) ||
+        reg != __atomic_load_n(&g_pb.last_get, __ATOMIC_ACQUIRE)) {
+        return reg;
     }
-    return __atomic_load_n(&g_pb.p.get, __ATOMIC_RELAXED);
+    /* At PUT the guest takes the GPU for idle and may read the targets: not
+     * before the pass's end (hle_pbd_idle's fence), which publishes it */
+    const uint32_t get = __atomic_load_n(&g_pb.p.get, __ATOMIC_RELAXED);
+    return get == hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_PUT) ? reg : get;
 }
 
 void hle_pb_kick(void)
