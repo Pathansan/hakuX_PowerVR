@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -77,6 +77,12 @@ jobs:
            git clone https://github.com/freedesktop/libslirp.git /tmp/nc_deps/libslirp)
           git -C /tmp/nc_deps/libslirp checkout 26be815b
 
+      - name: Host tests
+        run: |
+          cmake -S tests/hle -B build/hle-tests -G Ninja -DNC_DEPS=/tmp/nc_deps
+          ninja -C build/hle-tests
+          ctest --test-dir build/hle-tests --output-on-failure
+
       - name: Configure native core
         run: |
           cmake -S native -B build/native/core -G Ninja \
@@ -120,7 +126,9 @@ jobs:
       - name: Build Debug APK
         working-directory: android
         run: |
-          ./gradlew assembleDebug --no-daemon
+          # the Khronos validation layer (25 MB) is for local debugging
+          rm -f app/src/debug/jniLibs/arm64-v8a/libVkLayer_khronos_validation.so
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/HakuxPVR.apk
 
       - name: Upload HakuxPVR APK Artifact
@@ -130,15 +138,27 @@ jobs:
           path: android/app/build/outputs/apk/debug/HakuxPVR.apk
           if-no-files-found: error
 
-      - name: Attach APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    name: Attach APK to GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HakuxPVR
+
+      - name: Attach APK
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp android/app/build/outputs/apk/debug/HakuxPVR.apk "hakuX-${TAG}.apk"
+          mv HakuxPVR.apk "hakuX-${TAG}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "hakuX-${TAG}.apk" --clobber
           else
-            gh release create "$TAG" "hakuX-${TAG}.apk" --title "hakuX ${TAG}" --generate-notes
+            gh release create "$TAG" "hakuX-${TAG}.apk" --verify-tag --title "hakuX ${TAG}" --generate-notes
           fi
