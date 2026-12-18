@@ -26,16 +26,14 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * hakuX's releases on GitHub (rfandango/hakuX): the latest one, when it is newer than this app, with
+ * This fork's releases on GitHub (Pathansan/hakuX_PowerVR): the latest one, when it is newer than this app, with
  * its notes and its APK. A check runs once as the app's screens start, and on demand in the settings;
  * the APK is downloaded into the cache, checked to be this app signed as this app, and handed to the
  * system installer, which asks the user (UpdateInstallReceiver).
  */
 object Updates {
   private const val TAG = "hakuX-update"
-  private const val REPO = "rfandango/hakuX"
-  /** The release builds' application id (a debug build's has ".debug"): what the APK must be. */
-  private const val RELEASE_PACKAGE = "com.rfandango.haku_x"
+  private const val REPO = "Pathansan/hakuX_PowerVR"
   private const val TIMEOUT_MS = 15_000
 
   class Release(
@@ -113,13 +111,20 @@ object Updates {
       .getOrNull()
   }
 
-  /** a < b: negative; numeric parts compared in turn ("1.10" after "1.9"), a missing one as 0. */
+  /**
+   * a < b: negative; numeric parts compared in turn ("1.10" after "1.9"), a missing one as 0, then
+   * a part's letter ("1.3.0f" after "1.3.0e" after "1.3.0").
+   */
   fun compareVersions(a: String, b: String): Int {
-    fun parts(v: String) = v.split('.', '-', '+').map { p -> p.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    val lettered = Regex("(\\d+)([a-z])")
+    fun parts(v: String) = v.lowercase().split('.', '-', '+').map { p ->
+      val letter = lettered.matchEntire(p)?.let { it.groupValues[2][0] - 'a' + 1 } ?: 0
+      (p.takeWhile(Char::isDigit).toIntOrNull() ?: 0) to letter
+    }
     val x = parts(a)
     val y = parts(b)
     for (i in 0 until maxOf(x.size, y.size)) {
-      val c = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
+      val c = compareValuesBy(x.getOrElse(i) { 0 to 0 }, y.getOrElse(i) { 0 to 0 }, { it.first }, { it.second })
       if (c != 0) return c
     }
     return 0
@@ -127,8 +132,7 @@ object Updates {
 
   /**
    * The release's APK, downloaded into the cache (progress: bytes so far, the total or 0), and
-   * checked: this app's package, signed as this app is (a release build; a debug build's key is
-   * not the release's). Cancelled with its coroutine.
+   * checked: this app's package, signed as this app is. Cancelled with its coroutine.
    */
   suspend fun download(context: Context, release: Release, progress: (Long, Long) -> Unit): File =
     withContext(Dispatchers.IO) {
@@ -162,18 +166,16 @@ object Updates {
       apk
     }
 
-  /** The APK is hakuX, and (a release build) signed with this app's key. */
+  /** The APK is this app (its package: the fork releases the debug build's), signed with its key. */
   private fun verify(context: Context, apk: File) {
     val pm = context.packageManager
     val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
     val info = pm.getPackageArchiveInfo(apk.path, flags) ?: throw IOException("the download isn't an app")
-    if (info.packageName != RELEASE_PACKAGE) throw IOException("the download is ${info.packageName}, not hakuX")
-    if (context.packageName == RELEASE_PACKAGE) {
-      val ours = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        .signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
-      val theirs = info.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
-      if (ours.isEmpty() || ours != theirs) throw IOException("the download isn't signed as this app")
-    }
+    if (info.packageName != context.packageName) throw IOException("the download is ${info.packageName}, not hakuX")
+    val ours = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+      .signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
+    val theirs = info.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
+    if (ours.isEmpty() || ours != theirs) throw IOException("the download isn't signed as this app")
   }
 
   /**
@@ -183,7 +185,7 @@ object Updates {
   suspend fun install(context: Context, apk: File) = withContext(Dispatchers.IO) {
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-    params.setAppPackageName(RELEASE_PACKAGE)
+    params.setAppPackageName(context.packageName)
     params.setSize(apk.length())
     val id = installer.createSession(params)
     installer.openSession(id).use { session ->

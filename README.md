@@ -13,7 +13,9 @@ ported from xemu.
 ## hakuX is free
 
 hakuX is free, and always will be. The only official download is
-[hakuX's GitHub releases](https://github.com/rfandango/hakuX/releases).
+[hakuX's GitHub releases](https://github.com/rfandango/hakuX/releases); this
+PowerVR fork's builds are on
+[its own releases page](https://github.com/Pathansan/hakuX_PowerVR/releases).
 
 If you paid for hakuX in any way, shape or form, you were scammed. That
 includes a store purchase, a subscription, an in-app unlock, a "premium"
