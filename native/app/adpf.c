@@ -33,6 +33,7 @@ typedef int (*pfn_notify_workload_inc)(
 
 #define ADPF_TARGET_NS 16666667ll
 #define ADPF_MAX_TIDS  5u
+#define ADPF_RETRY_NS  2000000000ull
 
 static struct {
     bool probed;
@@ -53,6 +54,8 @@ static struct {
     uint64_t last_frame_ns;
     uint64_t last_boost_ns;
     uint64_t last_seen_presented;
+    uint64_t retry_ns;          /* no session: the next try */
+    int64_t avg_ns;             /* the frame interval, smoothed */
     unsigned poll_n;
 } g_adpf = { .enabled = true, .cap_tids = ADPF_MAX_TIDS };
 
@@ -129,7 +132,7 @@ static size_t collect_tids(int32_t present_tid, int32_t out[ADPF_MAX_TIDS])
     return n;
 }
 
-static bool adpf_ensure(int32_t present_tid)
+static bool adpf_ensure(int32_t present_tid, uint64_t now_ns)
 {
     if (!g_adpf.probed) {
         g_adpf.probed = true;
@@ -170,6 +173,14 @@ static bool adpf_ensure(int32_t present_tid)
         return false;
     }
 
+    if (!g_adpf.session) {
+        /* a device that refuses sessions isn't asked (and /proc/self/task
+         * isn't read) at every refresh */
+        if (now_ns < g_adpf.retry_ns) {
+            return false;
+        }
+        g_adpf.retry_ns = now_ns + ADPF_RETRY_NS;
+    }
     if (!g_adpf.session || (g_adpf.poll_n++ % 120) == 0) {
         char v[PROP_VALUE_MAX] = "";
         hle_prop_get("debug.hakux.adpf", v);
@@ -208,9 +219,10 @@ void nc_adpf_frame(uint64_t now_ns, uint64_t presented)
 {
     if (nc_paused()) {
         g_adpf.last_frame_ns = 0;
+        g_adpf.avg_ns = 0;
         return;
     }
-    if (!adpf_ensure((int32_t)cur_tid())) {
+    if (!adpf_ensure((int32_t)cur_tid(), now_ns)) {
         return;
     }
     if (presented <= g_adpf.last_seen_presented) {
@@ -229,7 +241,11 @@ void nc_adpf_frame(uint64_t now_ns, uint64_t presented)
         dt = 100000000ll;
     }
     g_adpf.report_actual(g_adpf.session, dt);
-    if (g_adpf.notify_workload_inc && dt > (ADPF_TARGET_NS * 85) / 100 &&
+    /* an increase is a frame well over the recent ones and the target: a steady
+     * 60 or 30 fps isn't one (the durations reported already say it is slow) */
+    const int64_t avg = g_adpf.avg_ns ? g_adpf.avg_ns : dt;
+    g_adpf.avg_ns = avg + (dt - avg) / 16;
+    if (g_adpf.notify_workload_inc && dt > ADPF_TARGET_NS && dt > avg + avg / 4 &&
         now_ns - g_adpf.last_boost_ns >= 500000000ull) {
         g_adpf.last_boost_ns = now_ns;
         g_adpf.notify_workload_inc(g_adpf.session, true, true, "frame");
