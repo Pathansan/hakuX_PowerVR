@@ -1,0 +1,100 @@
+#include "native/kernel/d3dwait.h"
+#include "hle_test.h"
+
+static uint8_t code[0x80000];
+static unsigned seen[3];
+
+static void found(void *opaque, uint32_t off, NcD3dWait kind)
+{
+    seen[kind]++;
+}
+
+static void reset(void)
+{
+    memset(code, 0xCC, sizeof(code));
+    memset(seen, 0, sizeof(seen));
+}
+
+#define PUT(at, ...) do { \
+    const uint8_t _b[] = {__VA_ARGS__}; \
+    memcpy(code + (at), _b, sizeof(_b)); \
+} while (0)
+#define IS(at, ...) do { \
+    const uint8_t _b[] = {__VA_ARGS__}; \
+    HT_CHECK(!memcmp(code + (at), _b, sizeof(_b))); \
+} while (0)
+
+static void test_idle(void)
+{
+    reset();
+    PUT(0x10, 0xF7, 0xC2, 0xFF, 0xFF, 0xFF, 0x0F, 0x5E, 0x5F, 0x74, 0x12);             /* pops, je */
+    PUT(0x40, 0xF7, 0xC0, 0xFF, 0xFF, 0xFF, 0x0F, 0x0F, 0x84, 0x44, 0x33, 0x22, 0x11); /* je near */
+    PUT(0x60, 0xF7, 0xC1, 0xFF, 0xFF, 0xFF, 0x0F, 0x75, 0xF0);                         /* a spin */
+    PUT(0x80, 0xF7, 0xC1, 0xFF, 0xFF, 0xFF, 0x0F, 0x75, 0x10);                         /* jne forward */
+    HT_EQ_INT(nc_d3d_wait_patch(code, 0x1000, true, found, NULL), 3);
+    IS(0x10, 0xF7, 0xC2, 0xFF, 0xFF, 0xFF, 0x0F, 0x5E, 0x5F, 0xEB, 0x12);
+    IS(0x46, 0x90, 0xE9, 0x44, 0x33, 0x22, 0x11);
+    IS(0x66, 0x90, 0x90);
+    IS(0x86, 0x75, 0x10);
+    HT_EQ_INT(seen[NC_D3D_WAIT_IDLE], 3);
+}
+
+static void test_fence(void)
+{
+    reset();
+    PUT(0x10, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x73, 0x08);
+    PUT(0x30, 0x81, 0xFE, 0x00, 0x20, 0x00, 0x00, 0x0F, 0x83, 1, 2, 3, 4);
+    PUT(0x50, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x72, 0x08);        /* jb: not it */
+    HT_EQ_INT(nc_d3d_wait_patch(code, 0x1000, false, found, NULL), 2);
+    IS(0x15, 0x90, 0x90);
+    IS(0x36, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90);
+    IS(0x55, 0x72, 0x08);
+}
+
+/* D3D linked into .text: the title's own bounds checks stay */
+static void test_shared(void)
+{
+    reset();
+    PUT(0x1000, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x73, 0x08);      /* the title's */
+    PUT(0x60000, 0xF7, 0xC0, 0xFF, 0xFF, 0xFF, 0x0F, 0x74, 0x12);
+    PUT(0x61000, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x73, 0x08);     /* after the idle check */
+    PUT(0x5F000, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x73, 0x08);     /* before it */
+    HT_EQ_INT(nc_d3d_wait_patch(code, sizeof(code), true, found, NULL), 3);
+    IS(0x1005, 0x73, 0x08);
+    IS(0x61005, 0x90, 0x90);
+    IS(0x5F005, 0x90, 0x90);
+    HT_EQ_INT(seen[NC_D3D_WAIT_SKIPPED], 1);
+    /* no D3D at all */
+    reset();
+    PUT(0x1000, 0x3D, 0x00, 0x20, 0x00, 0x00, 0x73, 0x08);
+    HT_EQ_INT(nc_d3d_wait_patch(code, sizeof(code), true, found, NULL), 0);
+    IS(0x1005, 0x73, 0x08);
+}
+
+/* patterns cut off by the section's end: nothing read or written past it */
+static void test_end(void)
+{
+    static const uint8_t k_idle[] = {0xF7, 0xC0, 0xFF, 0xFF, 0xFF, 0x0F, 0x5F, 0x0F, 0x84, 1, 2, 3, 4};
+    static const uint8_t k_fence[] = {0x81, 0xFB, 0x00, 0x20, 0x00, 0x00, 0x0F, 0x83, 1, 2, 3, 4};
+    for (uint32_t n = 0; n < sizeof(k_idle); n++) {
+        reset();
+        memcpy(code, k_idle, sizeof(k_idle));
+        HT_EQ_INT(nc_d3d_wait_patch(code, n, false, found, NULL), 0);
+        HT_CHECK(!memcmp(code, k_idle, sizeof(k_idle)));
+    }
+    for (uint32_t n = 0; n < sizeof(k_fence); n++) {
+        reset();
+        memcpy(code, k_fence, sizeof(k_fence));
+        HT_EQ_INT(nc_d3d_wait_patch(code, n, false, found, NULL), 0);
+        HT_CHECK(!memcmp(code, k_fence, sizeof(k_fence)));
+    }
+}
+
+int main(void)
+{
+    HT_RUN(test_idle);
+    HT_RUN(test_fence);
+    HT_RUN(test_shared);
+    HT_RUN(test_end);
+    HT_DONE();
+}

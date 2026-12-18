@@ -19,6 +19,7 @@
  * seen (one copy, in DSOUND). debug.hakux.apuspin=0 turns it off.
  */
 #include "native/kernel/kernel.h"
+#include "native/kernel/d3dwait.h"
 #include "native/dev/dev.h"
 
 #include <stdio.h>
@@ -33,35 +34,6 @@ static const uint8_t k_mailbox_wait[] = {0x05, 0x00, 0x08, 0x00, 0x00,  /* add e
                                          0x83, 0x78, 0x10, 0x00,        /* cmp dword [eax+0x10], 0 */
                                          0x75, 0xFA};                   /* jne the cmp */
 #define LOOP_OFF 5 /* the cmp */
-
-/* D3D8 CDevice::Init push-buffer idle checks after KickOff:
- *   test reg, 0x0FFFFFFF       ; F7 C0..C7 FF FF FF 0F (all GPRs across XDK titles)
- * Following instructions:
- *   pop reg(s)                 ; 58..5F (any number of pops)
- *   je  +offset                ; 74 ?? -> patched to EB ?? (jmp short)
- *   jz  +offset                ; 0F 84 ?? ?? ?? ?? -> patched to 90 E9 ?? ?? ?? ?? (nop, jmp near)
- *   jne -offset                ; 75 ?? (negative backward jump) -> patched to 90 90 (nop nop)
- */
-static const uint8_t k_d3d_pb_wait_modrm[] = {
-    0xC0, /* eax */
-    0xC1, /* ecx */
-    0xC2, /* edx */
-    0xC3, /* ebx */
-    0xC5, /* ebp */
-    0xC6, /* esi */
-    0xC7  /* edi */
-};
-
-/* D3D::BlockOnTime push-buffer fence wait:
- *   cmp eax, 0x2000            ; 3D 00 20 00 00
- *   cmp reg, 0x2000            ; 81 F8..FF 00 20 00 00
- * Following instruction:
- *   jae +offset                ; 73 ?? -> patched to 90 90 (nop nop)
- *   jae +offset                ; 0F 83 ?? ?? ?? ?? -> patched to 6x nop
- */
-static const uint8_t k_d3d_block_on_time_prefix[] = {
-    0x3D, 0x00, 0x20, 0x00, 0x00
-};
 
 static bool apu_spin_on(void)
 {
@@ -95,11 +67,32 @@ static uint32_t mailbox_stub(NcKernel *k, uint32_t va)
     return stub;
 }
 
-static bool d3d_fix_on(void)
+/* debug.hakux.d3dfix: 0, D3D's waits stay; "all", every wait for 0x2000 in a
+ * section D3D shares with the title is patched, near D3D's code or not. */
+static bool d3d_fix_on(bool *all)
 {
     char v[PROP_VALUE_MAX] = "";
     hle_prop_get("debug.hakux.d3dfix", v);
+    *all = !strcmp(v, "all");
     return strcmp(v, "0") != 0;
+}
+
+typedef struct D3dSite {
+    uint32_t va;
+    const char *name;
+    unsigned skipped;
+} D3dSite;
+
+static void d3d_wait_found(void *opaque, uint32_t off, NcD3dWait kind)
+{
+    D3dSite *s = opaque;
+    if (kind == NC_D3D_WAIT_SKIPPED) {
+        s->skipped++;
+        return;
+    }
+    nc_log("hakuX-native", "fixups: D3D %s bypassed at %08x (%s)",
+           kind == NC_D3D_WAIT_IDLE ? "CDevice::Init push-buffer wait" : "BlockOnTime push-buffer wait",
+           s->va + off, s->name);
 }
 
 static bool section_mapped(const NcVm *vm, uint32_t va, uint32_t len)
@@ -124,7 +117,8 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
     if (!patch_apu) {
         nc_log("hakuX-native", "fixups: DirectSound mailbox waits left spinning (debug.hakux.apuspin=0)");
     }
-    const bool patch_d3d = d3d_fix_on();
+    bool d3d_all;
+    const bool patch_d3d = d3d_fix_on(&d3d_all);
     if (!patch_d3d) {
         nc_log("hakuX-native", "fixups: D3D push-buffer wait bypasses disabled (debug.hakux.d3dfix=0)");
     }
@@ -181,83 +175,12 @@ void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
             continue;
         }
 
-        /* Generic D3D push-buffer idle checks: test reg, 0x0FFFFFFF */
-        for (unsigned n = 0; n < sizeof(k_d3d_pb_wait_modrm); n++) {
-            const uint8_t needle[6] = {0xF7, k_d3d_pb_wait_modrm[n], 0xFF, 0xFF, 0xFF, 0x0F};
-            const uint8_t *dp = base;
-            while ((dp = memmem(dp, (size_t)(end - dp), needle, sizeof(needle))) != NULL) {
-                uint32_t off = 6;
-                while (dp + off < end && dp[off] >= 0x58 && dp[off] <= 0x5F) {
-                    off++; /* preserve any number of pop reg instructions */
-                }
-                if (dp + off + 1 < end && dp[off] == 0x74) {
-                    const uint32_t va = s->va + (uint32_t)(dp - base) + off;
-                    uint8_t *site = nc_vm_host(k->vm, va);
-                    site[0] = 0xEB; /* je -> jmp */
-                    patched++;
-                    nc_log("hakuX-native", "fixups: D3D CDevice::Init push-buffer wait bypassed at %08x (%s)", va, s->name);
-                } else if (dp + off + 5 < end && dp[off] == 0x0F && dp[off + 1] == 0x84) {
-                    const uint32_t va = s->va + (uint32_t)(dp - base) + off;
-                    uint8_t *site = nc_vm_host(k->vm, va);
-                    site[0] = 0x90; /* nop */
-                    site[1] = 0xE9; /* jmp rel32 (displacement preserved) */
-                    patched++;
-                    nc_log("hakuX-native", "fixups: D3D CDevice::Init push-buffer wait (near jz) bypassed at %08x (%s)", va, s->name);
-                } else if (dp + off + 1 < end && dp[off] == 0x75 && (int8_t)dp[off + 1] < 0) {
-                    const uint32_t va = s->va + (uint32_t)(dp - base) + off;
-                    uint8_t *site = nc_vm_host(k->vm, va);
-                    site[0] = 0x90; /* jne backward loop -> nop nop */
-                    site[1] = 0x90;
-                    patched++;
-                    nc_log("hakuX-native", "fixups: D3D push-buffer spin-wait (jne) bypassed at %08x (%s)", va, s->name);
-                }
-                dp += 6;
-            }
-        }
-
-        /* D3D::BlockOnTime push-buffer fence wait: cmp eax, 0x2000 (5 bytes)
-         * or cmp reg, 0x2000 (81 F8..FF 00 20 00 00, 6 bytes) */
-        const uint8_t *bp = base;
-        while ((bp = memmem(bp, (size_t)(end - bp), k_d3d_block_on_time_prefix, sizeof(k_d3d_block_on_time_prefix))) != NULL) {
-            uint32_t off = 5;
-            if (bp + off + 1 < end && bp[off] == 0x73) {
-                const uint32_t va = s->va + (uint32_t)(bp - base) + off;
-                uint8_t *site = nc_vm_host(k->vm, va);
-                site[0] = 0x90; /* jae -> nop nop */
-                site[1] = 0x90;
-                patched++;
-                nc_log("hakuX-native", "fixups: D3D BlockOnTime push-buffer wait bypassed at %08x (%s)", va, s->name);
-            } else if (bp + off + 5 < end && bp[off] == 0x0F && bp[off + 1] == 0x83) {
-                const uint32_t va = s->va + (uint32_t)(bp - base) + off;
-                uint8_t *site = nc_vm_host(k->vm, va);
-                memset(site, 0x90, 6); /* jae near -> 6x nop */
-                patched++;
-                nc_log("hakuX-native", "fixups: D3D BlockOnTime push-buffer wait (near jae) bypassed at %08x (%s)", va, s->name);
-            }
-            bp += sizeof(k_d3d_block_on_time_prefix);
-        }
-        static const uint8_t k_bot_modrm[] = {0xF9, 0xFA, 0xFB, 0xFD, 0xFE, 0xFF};
-        for (unsigned n = 0; n < sizeof(k_bot_modrm); n++) {
-            const uint8_t needle[6] = {0x81, k_bot_modrm[n], 0x00, 0x20, 0x00, 0x00};
-            const uint8_t *rp = base;
-            while ((rp = memmem(rp, (size_t)(end - rp), needle, sizeof(needle))) != NULL) {
-                uint32_t off = 6;
-                if (rp + off + 1 < end && rp[off] == 0x73) {
-                    const uint32_t va = s->va + (uint32_t)(rp - base) + off;
-                    uint8_t *site = nc_vm_host(k->vm, va);
-                    site[0] = 0x90;
-                    site[1] = 0x90;
-                    patched++;
-                    nc_log("hakuX-native", "fixups: D3D BlockOnTime (reg) push-buffer wait bypassed at %08x (%s)", va, s->name);
-                } else if (rp + off + 5 < end && rp[off] == 0x0F && rp[off + 1] == 0x83) {
-                    const uint32_t va = s->va + (uint32_t)(rp - base) + off;
-                    uint8_t *site = nc_vm_host(k->vm, va);
-                    memset(site, 0x90, 6);
-                    patched++;
-                    nc_log("hakuX-native", "fixups: D3D BlockOnTime (reg near jae) push-buffer wait bypassed at %08x (%s)", va, s->name);
-                }
-                rp += sizeof(needle);
-            }
+        D3dSite site = {.va = s->va, .name = s->name};
+        patched += nc_d3d_wait_patch(nc_vm_host(k->vm, s->va), scan_len, !is_d3d_sec && !d3d_all,
+                                     d3d_wait_found, &site);
+        if (site.skipped) {
+            nc_log("hakuX-native", "fixups: %u waits for 0x2000 in %s left alone, not near D3D's code "
+                   "(debug.hakux.d3dfix=all patches them too)", site.skipped, s->name);
         }
     }
     if (!patched) {

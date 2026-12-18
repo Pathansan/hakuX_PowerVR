@@ -88,6 +88,7 @@ add_library(hakux_native STATIC
   kernel/ex.c
   kernel/rtl.c
   kernel/seh.c
+  kernel/d3dwait.c
   kernel/fixups.c
   kernel/x86mmio.c
   kernel/timer.c
